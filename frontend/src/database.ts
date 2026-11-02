@@ -1,0 +1,35 @@
+import Database from 'better-sqlite3';
+import path from 'path';
+import { app } from 'electron';
+
+let db: Database.Database;
+
+export function initDatabase() {
+  const dbPath = path.join(app.getPath('userData'), 'caja_local.db');
+  db = new Database(dbPath);
+
+  // Crear tablas locales si no existen
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS productos (
+      id INTEGER PRIMARY KEY,
+      articulo TEXT NOT NULL,
+      codigo_barras TEXT UNIQUE NOT NULL,
+      precio REAL NOT NULL,
+      costo REAL NOT NULL,
+      stock INTEGER NOT NULL,
+      actualizado_en TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS ventas_pendientes (
+      uuid_local TEXT PRIMARY KEY,
+      payload_json TEXT NOT NULL,
+      creado_en TEXT NOT NULL
+    );
+  `);
+
+  console.log('Base de datos SQLite local lista en:', dbPath);
+}
+
+export function getDb() {
+  return db;
+}
