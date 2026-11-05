@@ -8,7 +8,6 @@ export function initDatabase() {
   const dbPath = path.join(app.getPath('userData'), 'caja_local.db');
   db = new Database(dbPath);
 
-  // Crear tablas locales si no existen
   db.exec(`
     CREATE TABLE IF NOT EXISTS productos (
       id INTEGER PRIMARY KEY,
@@ -23,6 +22,14 @@ export function initDatabase() {
     CREATE TABLE IF NOT EXISTS ventas_pendientes (
       uuid_local TEXT PRIMARY KEY,
       payload_json TEXT NOT NULL,
+      creado_en TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS usuarios (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      username TEXT UNIQUE NOT NULL,
+      password TEXT NOT NULL,
+      rol TEXT NOT NULL CHECK(rol IN ('manager', 'empleado')),
       creado_en TEXT NOT NULL
     );
   `);

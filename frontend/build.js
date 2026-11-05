@@ -3,7 +3,7 @@ const esbuild = require('esbuild');
 async function build() {
   // 1. Compilar proceso principal y preload de Electron
   await esbuild.build({
-    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/database.ts', 'src/sync.ts'],
+    entryPoints: ['src/main.ts', 'src/preload.ts', 'src/database.ts', 'src/sync.ts', 'src/auth.ts'],
     bundle: true,
     platform: 'node',
     target: 'node18',

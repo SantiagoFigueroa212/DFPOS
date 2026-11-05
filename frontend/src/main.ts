@@ -1,7 +1,14 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import { initDatabase } from './database';
-import { sincronizarCatalogo, buscarProductoPorCodigo } from './sync';
+import { 
+  sincronizarCatalogo, 
+  buscarProductosInventario, 
+  agregarProductoLocal, 
+  editarProductoLocal, 
+  eliminarProductoLocal 
+} from './sync';
+import { registrarUsuario, loginUsuario } from './auth';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -11,7 +18,7 @@ function createWindow() {
     height: 800,
     minWidth: 900,
     minHeight: 600,
-    title: 'Punto de Venta - Caja Registradora',
+    title: 'Deportes Figueroa - POS',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -19,7 +26,6 @@ function createWindow() {
     },
   });
 
-  // Carga directamente el archivo HTML local que compilaremos
   mainWindow.loadFile(path.join(__dirname, '../public/index.html'));
 
   mainWindow.on('closed', () => {
@@ -28,7 +34,6 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
-  // Inicializa la BD SQLite local al arrancar Electron
   initDatabase();
   createWindow();
 
@@ -43,7 +48,12 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Listener de prueba para verificar comunicación IPC
-ipcMain.handle('ping', () => 'Conexión exitosa entre React y Electron Main');
+// IPC Handlers
+ipcMain.handle('ping', () => 'Conexión exitosa');
 ipcMain.handle('sincronizar-catalogo', async () => await sincronizarCatalogo());
-ipcMain.handle('buscar-producto', (_, codigo: string) => buscarProductoPorCodigo(codigo));
+ipcMain.handle('buscar-productos-inventario', (_, term: string) => buscarProductosInventario(term));
+ipcMain.handle('agregar-producto', (_, prod: any) => agregarProductoLocal(prod));
+ipcMain.handle('editar-producto', (_, id: number, prod: any) => editarProductoLocal(id, prod));
+ipcMain.handle('eliminar-producto', (_, id: number) => eliminarProductoLocal(id));
+ipcMain.handle('registrar-usuario', (_, u: string, p: string, c: string) => registrarUsuario(u, p, c));
+ipcMain.handle('login-usuario', (_, u: string, p: string) => loginUsuario(u, p));

@@ -1,17 +1,14 @@
 import axios from 'axios';
 import { getDb } from './database';
 
-const DJANGO_API_URL = 'http://127.0.0.1:8000/api'; // Ajusta si tu puerto o puerto de Django es distinto
+const DJANGO_API_URL = 'http://127.0.0.1:8000/api';
 
 export async function sincronizarCatalogo() {
   try {
-    // 1. Petición a la API de Django para traer productos
     const response = await axios.get(`${DJANGO_API_URL}/productos/`);
     const productos = response.data;
-
     const db = getDb();
     
-    // 2. Transacción para guardar/actualizar el catálogo en SQLite local
     const insertStmt = db.prepare(`
       INSERT INTO productos (id, articulo, codigo_barras, precio, costo, stock, actualizado_en)
       VALUES (@id, @articulo, @codigo_barras, @precio, @costo, @stock, DATETIME('now'))
@@ -37,7 +34,6 @@ export async function sincronizarCatalogo() {
     });
 
     transaction(productos);
-
     return { success: true, count: productos.length };
   } catch (error: any) {
     console.error('Error al sincronizar con Django:', error.message);
@@ -45,8 +41,65 @@ export async function sincronizarCatalogo() {
   }
 }
 
-export function buscarProductoPorCodigo(codigo: string) {
+// 🔍 Búsqueda rápida paginada/limitada a 50 resultados
+export function buscarProductosInventario(termino: string) {
   const db = getDb();
-  const stmt = db.prepare('SELECT * FROM productos WHERE codigo_barras = ?');
-  return stmt.get(codigo);
+  if (!termino.trim()) {
+    const stmt = db.prepare('SELECT * FROM productos ORDER BY id DESC LIMIT 50');
+    return stmt.all();
+  }
+
+  const query = `%${termino.trim()}%`;
+  const stmt = db.prepare(`
+    SELECT * FROM productos 
+    WHERE articulo LIKE ? OR codigo_barras LIKE ? 
+    ORDER BY id DESC LIMIT 50
+  `);
+  return stmt.all(query, query);
+}
+
+// ➕ Agregar producto
+export function agregarProductoLocal(prod: { articulo: string; codigo_barras: string; precio: number; costo: number; stock: number }) {
+  const db = getDb();
+  try {
+    const stmt = db.prepare(`
+      INSERT INTO productos (articulo, codigo_barras, precio, costo, stock, actualizado_en)
+      VALUES (?, ?, ?, ?, ?, DATETIME('now'))
+    `);
+    const result = stmt.run(prod.articulo, prod.codigo_barras, prod.precio, prod.costo, prod.stock);
+    return { success: true, id: result.lastInsertRowid };
+  } catch (err: any) {
+    if (err.message.includes('UNIQUE')) {
+      return { success: false, error: 'El código de barras ya existe.' };
+    }
+    return { success: false, error: 'Error al agregar producto.' };
+  }
+}
+
+// ✏️ Editar producto
+export function editarProductoLocal(id: number, prod: { articulo: string; codigo_barras: string; precio: number; costo: number; stock: number }) {
+  const db = getDb();
+  try {
+    const stmt = db.prepare(`
+      UPDATE productos 
+      SET articulo = ?, codigo_barras = ?, precio = ?, costo = ?, stock = ?, actualizado_en = DATETIME('now')
+      WHERE id = ?
+    `);
+    stmt.run(prod.articulo, prod.codigo_barras, prod.precio, prod.costo, prod.stock, id);
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: 'Error al actualizar producto.' };
+  }
+}
+
+// 🗑️ Eliminar producto
+export function eliminarProductoLocal(id: number) {
+  const db = getDb();
+  try {
+    const stmt = db.prepare('DELETE FROM productos WHERE id = ?');
+    stmt.run(id);
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: 'Error al eliminar producto.' };
+  }
 }

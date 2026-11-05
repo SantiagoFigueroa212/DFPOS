@@ -1,97 +1,88 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { UsuarioSesion } from './types';
+import { Login } from './components/Login';
+import { Inventario } from './components/Inventario';
 
 declare global {
   interface Window {
     api?: {
       ping: () => Promise<string>;
       sincronizarCatalogo: () => Promise<{ success: boolean; count?: number; error?: string }>;
-      buscarProducto: (codigo: string) => Promise<any>;
+      buscarProductosInventario: (term: string) => Promise<any[]>;
+      agregarProducto: (prod: any) => Promise<{ success: boolean; error?: string }>;
+      editarProducto: (id: number, prod: any) => Promise<{ success: boolean; error?: string }>;
+      eliminarProducto: (id: number) => Promise<{ success: boolean; error?: string }>;
+      registrarUsuario: (u: string, p: string, code: string) => Promise<{ success: boolean; rol?: string; error?: string }>;
+      loginUsuario: (u: string, p: string) => Promise<{ success: boolean; user?: { id: number; username: string; rol: string }; error?: string }>;
     };
   }
 }
 
 const App = () => {
-  const [mensaje, setMensaje] = useState<string>('Conectando...');
-  const [codigo, setCodigo] = useState<string>('');
-  const [productoEncontrado, setProductoEncontrado] = useState<any>(null);
-  const [cargandoSync, setCargandoSync] = useState<boolean>(false);
+  const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
+  const [tabActual, setTabActual] = useState<'ventas' | 'inventario' | 'cierre'>('ventas');
 
-  useEffect(() => {
-    if (window.api) {
-      window.api.ping().then(setMensaje).catch(console.error);
-    } else {
-      setMensaje('Modo navegador web (sin Electron)');
-    }
-  }, []);
-
-  const handleSync = async () => {
-    if (!window.api) return;
-    setCargandoSync(true);
-    setMensaje('Sincronizando catálogo con Django...');
-    
-    const res = await window.api.sincronizarCatalogo();
-    setCargandoSync(false);
-
-    if (res.success) {
-      setMensaje(` Sincronización exitosa. ${res.count} productos listos en SQLite.`);
-    } else {
-      setMensaje(` Error al sincronizar: ${res.error}`);
-    }
-  };
-
-  const handleBuscar = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!codigo.trim() || !window.api) return;
-    
-    const prod = await window.api.buscarProducto(codigo.trim());
-    setProductoEncontrado(prod || null);
-  };
+  if (!usuario) {
+    return <Login onLoginSuccess={(u) => { setUsuario(u); setTabActual('ventas'); }} />;
+  }
 
   return (
-    <div style={{ padding: '30px', fontFamily: 'system-ui, sans-serif' }}>
-      <h1>🛒 Punto de Venta (POS) - Módulo de Caja</h1>
-      
-      {/* Estado del sistema */}
-      <div style={{ padding: '12px', backgroundColor: '#e6fffa', border: '1px solid #319795', borderRadius: '6px', marginBottom: '20px' }}>
-        <strong>Estado:</strong> {mensaje}
-      </div>
-
-      {/* Botón de Sincronización */}
-      <button 
-        onClick={handleSync} 
-        disabled={cargandoSync}
-        style={{ padding: '10px 20px', fontSize: '14px', cursor: 'pointer', backgroundColor: '#3182ce', color: 'white', border: 'none', borderRadius: '4px' }}
-      >
-        {cargandoSync ? 'Sincronizando...' : '🔄 Sincronizar Catalogo con Django'}
-      </button>
-
-      <hr style={{ margin: '30px 0' }} />
-
-      {/* Prueba de Buscador por Código de Barras */}
-      <h2>Prueba de Lectura (Escáner / SQLite local)</h2>
-      <form onSubmit={handleBuscar} style={{ marginBottom: '15px' }}>
-        <input
-          type="text"
-          placeholder="Escanea o ingresa código de barras..."
-          value={codigo}
-          onChange={(e) => setCodigo(e.target.value)}
-          style={{ padding: '8px 12px', width: '300px', marginRight: '10px' }}
-        />
-        <button type="submit" style={{ padding: '8px 16px', cursor: 'pointer' }}>Buscar</button>
-      </form>
-
-      {/* Detalle del Producto Encontrado */}
-      {productoEncontrado ? (
-        <div style={{ padding: '15px', border: '1px solid #cbd5e0', borderRadius: '6px', backgroundColor: '#fff', maxWidth: '400px' }}>
-          <h3>{productoEncontrado.articulo}</h3>
-          <p><strong>Código:</strong> {productoEncontrado.codigo_barras}</p>
-          <p><strong>Precio:</strong> ${productoEncontrado.precio}</p>
-          <p><strong>Stock en local:</strong> {productoEncontrado.stock}</p>
+    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <header style={{ backgroundColor: '#2d3748', color: 'white', padding: '15px 30px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 style={{ margin: 0, fontSize: '20px' }}>🛒 Deportes Figueroa</h2>
+        <div>
+          <span style={{ marginRight: '15px', fontSize: '14px' }}>
+            Usuario: <strong>{usuario.username}</strong> | Rol: <span style={{ textTransform: 'uppercase', color: usuario.rol === 'manager' ? '#68d391' : '#f6ad55' }}>{usuario.rol}</span>
+          </span>
+          <button onClick={() => setUsuario(null)} style={{ backgroundColor: '#e53e3e', color: 'white', border: 'none', padding: '6px 12px', borderRadius: '4px', cursor: 'pointer' }}>
+            Cerrar Sesión
+          </button>
         </div>
-      ) : (
-        codigo && <p style={{ color: '#e53e3e' }}>No se encontró ningún producto con ese código en SQLite local.</p>
-      )}
+      </header>
+
+      <nav style={{ backgroundColor: '#edf2f7', borderBottom: '1px solid #e2e8f0', padding: '0 30px' }}>
+        <button
+          onClick={() => setTabActual('ventas')}
+          style={{ padding: '12px 20px', border: 'none', background: tabActual === 'ventas' ? 'white' : 'transparent', borderBottom: tabActual === 'ventas' ? '3px solid #3182ce' : 'none', fontWeight: 'bold', cursor: 'pointer' }}
+        >
+          🏷️ Ventas (Caja)
+        </button>
+
+        {usuario.rol === 'manager' && (
+          <button
+            onClick={() => setTabActual('inventario')}
+            style={{ padding: '12px 20px', border: 'none', background: tabActual === 'inventario' ? 'white' : 'transparent', borderBottom: tabActual === 'inventario' ? '3px solid #3182ce' : 'none', fontWeight: 'bold', cursor: 'pointer' }}
+          >
+            📦 Inventario & Catálogo
+          </button>
+        )}
+
+        <button
+          onClick={() => setTabActual('cierre')}
+          style={{ padding: '12px 20px', border: 'none', background: tabActual === 'cierre' ? 'white' : 'transparent', borderBottom: tabActual === 'cierre' ? '3px solid #3182ce' : 'none', fontWeight: 'bold', cursor: 'pointer' }}
+        >
+          📊 Cierre de Caja
+        </button>
+      </nav>
+
+      <main style={{ padding: '30px', flex: 1 }}>
+        {tabActual === 'ventas' && (
+          <div>
+            <h3>Módulo de Ventas</h3>
+            <p style={{ color: '#718096' }}>Caja lista.</p>
+          </div>
+        )}
+
+        {tabActual === 'inventario' && usuario.rol === 'manager' && <Inventario />}
+
+        {tabActual === 'cierre' && (
+          <div>
+            <h3>Cierre de Caja</h3>
+            <p style={{ color: '#718096' }}>Resumen del turno.</p>
+          </div>
+        )}
+      </main>
     </div>
   );
 };
