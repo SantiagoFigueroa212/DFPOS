@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { UsuarioSesion } from './types';
 import { Login } from './components/Login';
 import { Inventario } from './components/Inventario';
+import { Ventas } from './components/Ventas'
 
 declare global {
   interface Window {
@@ -67,12 +68,7 @@ const App = () => {
       </nav>
 
       <main style={{ padding: '30px', flex: 1 }}>
-        {tabActual === 'ventas' && (
-          <div>
-            <h3>Módulo de Ventas</h3>
-            <p style={{ color: '#718096' }}>Caja lista.</p>
-          </div>
-        )}
+        {tabActual === 'ventas' && <Ventas />}
 
         {tabActual === 'inventario' && usuario.rol === 'manager' && <Inventario />}
 

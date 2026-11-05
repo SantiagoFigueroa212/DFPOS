@@ -79,14 +79,6 @@ export const Inventario: React.FC = () => {
             onChange={(e) => setBusqueda(e.target.value)}
             style={{ width: '350px', padding: '10px', borderRadius: '4px', border: '1px solid #cbd5e0' }}
           />
-          <button
-            onClick={handleSync}
-            disabled={cargandoSync}
-            style={{ padding: '10px 15px', backgroundColor: '#3182ce', color: 'white', border: 'none', borderRadius: '4px', cursor: 'pointer' }}
-          >
-            {cargandoSync ? 'Sincronizando...' : '🔄 Sincronizar con Django'}
-          </button>
-          {mensajeSync && <span style={{ alignSelf: 'center', fontSize: '13px', color: '#4a5568' }}>{mensajeSync}</span>}
         </div>
 
         <button

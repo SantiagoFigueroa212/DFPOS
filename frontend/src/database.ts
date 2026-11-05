@@ -18,6 +18,8 @@ export function initDatabase() {
       stock INTEGER NOT NULL,
       actualizado_en TEXT NOT NULL
     );
+    CREATE INDEX IF NOT EXISTS idx_productos_articulo ON productos(articulo);
+    CREATE INDEX IF NOT EXISTS idx_productos_codigo ON productos(codigo_barras);
 
     CREATE TABLE IF NOT EXISTS ventas_pendientes (
       uuid_local TEXT PRIMARY KEY,
