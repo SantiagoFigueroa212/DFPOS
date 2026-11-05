@@ -103,3 +103,126 @@ export function eliminarProductoLocal(id: number) {
     return { success: false, error: 'Error al eliminar producto.' };
   }
 }
+
+export interface ItemVentaPayload {
+  producto_id: number;
+  articulo: string;
+  codigo_barras: string;
+  precio_unitario: number;
+  costo_unitario: number;
+  cantidad: number;
+  subtotal: number;
+}
+
+export interface VentaPayload {
+  usuario_id: number;
+  usuario_name: string;
+  metodo_pago: 'efectivo' | 'tarjeta';
+  total: number;
+  monto_recibido: number;
+  cambio: number;
+  items: ItemVentaPayload[];
+}
+
+// 🛒 Registrar Venta (Descuenta stock, genera Folio Único y guarda Venta)
+export function procesarVentaLocal(payload: VentaPayload) {
+  const db = getDb();
+
+  // Generación de Folio Único sin dependencias externas
+  const randomHex = Math.floor(Math.random() * 0xffffff).toString(16).padEnd(6, '0').toUpperCase();
+  const folio = `DF-${Date.now().toString().slice(-6)}-${randomHex}`;
+
+  try {
+    const realizarVenta = db.transaction((data: VentaPayload) => {
+      // 1. Insertar Cabecera de la Venta
+      const stmtVenta = db.prepare(`
+        INSERT INTO ventas (folio, usuario_id, usuario_name, metodo_pago, total, monto_recibido, cambio, creado_en)
+        VALUES (?, ?, ?, ?, ?, ?, ?, DATETIME('now', 'localtime'))
+      `);
+      const resVenta = stmtVenta.run(
+        folio,
+        data.usuario_id,
+        data.usuario_name,
+        data.metodo_pago,
+        data.total,
+        data.monto_recibido,
+        data.cambio
+      );
+      const ventaId = resVenta.lastInsertRowid;
+
+      // 2. Prepare statements para detalles y stock
+      const stmtDetalle = db.prepare(`
+        INSERT INTO venta_detalles (venta_id, producto_id, articulo, codigo_barras, precio_unitario, costo_unitario, cantidad, subtotal)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+
+      const stmtRestarStock = db.prepare(`
+        UPDATE productos 
+        SET stock = stock - ? 
+        WHERE id = ?
+      `);
+
+      // 3. Insertar detalles y descontar stock por producto
+      for (const item of data.items) {
+        stmtDetalle.run(
+          ventaId,
+          item.producto_id,
+          item.articulo,
+          item.codigo_barras,
+          item.precio_unitario,
+          item.costo_unitario,
+          item.cantidad,
+          item.subtotal
+        );
+
+        stmtRestarStock.run(item.cantidad, item.producto_id);
+      }
+
+      return { folio, ventaId };
+    });
+
+    const resultado = realizarVenta(payload);
+    return { success: true, folio: resultado.folio };
+  } catch (error: any) {
+    console.error('Error al procesar la venta:', error.message);
+    return { success: false, error: 'Error interno al registrar la venta.' };
+  }
+}
+
+// 📊 Consulta para Cierre de Caja del turno/día actual
+export function obtenerCierreCajaActual(usuarioId?: number) {
+  const db = getDb();
+  try {
+    // Si se pasa usuarioId se filtra por turno de ese cajero, si no, global del día
+    let query = `
+      SELECT 
+        SUM(CASE WHEN metodo_pago = 'efectivo' THEN total ELSE 0 END) as total_efectivo,
+        SUM(CASE WHEN metodo_pago = 'tarjeta' THEN total ELSE 0 END) as total_tarjeta,
+        SUM(total) as total_ventas,
+        COUNT(id) as total_tickets
+      FROM ventas 
+      WHERE DATE(creado_en) = DATE('now', 'localtime')
+    `;
+
+    const params: any[] = [];
+    if (usuarioId) {
+      query += ` AND usuario_id = ?`;
+      params.push(usuarioId);
+    }
+
+    const stmt = db.prepare(query);
+    const resultado = stmt.get(...params) as any;
+
+    return {
+      success: true,
+      cierre: {
+        total_efectivo: resultado.total_efectivo || 0,
+        total_tarjeta: resultado.total_tarjeta || 0,
+        total_ventas: resultado.total_ventas || 0,
+        total_tickets: resultado.total_tickets || 0,
+      },
+    };
+  } catch (error: any) {
+    return { success: false, error: 'Error al consultar cierre de caja.' };
+  }
+}

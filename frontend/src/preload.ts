@@ -9,4 +9,6 @@ contextBridge.exposeInMainWorld('api', {
   eliminarProducto: (id: number) => ipcRenderer.invoke('eliminar-producto', id),
   registrarUsuario: (u: string, p: string, code: string) => ipcRenderer.invoke('registrar-usuario', u, p, code),
   loginUsuario: (u: string, p: string) => ipcRenderer.invoke('login-usuario', u, p),
+  procesarVenta: (payload: any) => ipcRenderer.invoke('procesar-venta', payload),
+  obtenerCierreCaja: (usuarioId?: number) => ipcRenderer.invoke('obtener-cierre-caja', usuarioId),
 });

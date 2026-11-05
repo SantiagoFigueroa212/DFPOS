@@ -4,6 +4,7 @@ import { UsuarioSesion } from './types';
 import { Login } from './components/Login';
 import { Inventario } from './components/Inventario';
 import { Ventas } from './components/Ventas'
+import { CierreCaja } from './components/CierreCaja';
 
 declare global {
   interface Window {
@@ -16,6 +17,8 @@ declare global {
       eliminarProducto: (id: number) => Promise<{ success: boolean; error?: string }>;
       registrarUsuario: (u: string, p: string, code: string) => Promise<{ success: boolean; rol?: string; error?: string }>;
       loginUsuario: (u: string, p: string) => Promise<{ success: boolean; user?: { id: number; username: string; rol: string }; error?: string }>;
+      procesarVenta: (payload: any) => Promise<{ success: boolean; folio?: string; error?: string }>;
+      obtenerCierreCaja: (usuarioId?: number) => Promise<{ success: boolean; cierre?: any; error?: string }>;
     };
   }
 }
@@ -68,16 +71,11 @@ const App = () => {
       </nav>
 
       <main style={{ padding: '30px', flex: 1 }}>
-        {tabActual === 'ventas' && <Ventas />}
+        {tabActual === 'ventas' && <Ventas usuario={usuario}/>}
 
         {tabActual === 'inventario' && usuario.rol === 'manager' && <Inventario />}
 
-        {tabActual === 'cierre' && (
-          <div>
-            <h3>Cierre de Caja</h3>
-            <p style={{ color: '#718096' }}>Resumen del turno.</p>
-          </div>
-        )}
+        {tabActual === 'cierre' && <CierreCaja usuario={usuario} />}
       </main>
     </div>
   );

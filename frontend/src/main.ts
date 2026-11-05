@@ -6,7 +6,9 @@ import {
   buscarProductosInventario, 
   agregarProductoLocal, 
   editarProductoLocal, 
-  eliminarProductoLocal 
+  eliminarProductoLocal,
+  procesarVentaLocal,
+  obtenerCierreCajaActual,
 } from './sync';
 import { registrarUsuario, loginUsuario } from './auth';
 
@@ -57,3 +59,5 @@ ipcMain.handle('editar-producto', (_, id: number, prod: any) => editarProductoLo
 ipcMain.handle('eliminar-producto', (_, id: number) => eliminarProductoLocal(id));
 ipcMain.handle('registrar-usuario', (_, u: string, p: string, c: string) => registrarUsuario(u, p, c));
 ipcMain.handle('login-usuario', (_, u: string, p: string) => loginUsuario(u, p));
+ipcMain.handle('procesar-venta', (_, payload: any) => procesarVentaLocal(payload));
+ipcMain.handle('obtener-cierre-caja', (_, usuarioId?: number) => obtenerCierreCajaActual(usuarioId));

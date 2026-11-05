@@ -1,13 +1,17 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Producto } from '../types';
+import { Producto, UsuarioSesion } from '../types';
 
+
+interface Props {
+  usuario: UsuarioSesion;
+}
 interface ItemCarrito {
   producto: Producto;
   cantidad: number;
   subtotal: number;
 }
 
-export const Ventas: React.FC = () => {
+export const Ventas: React.FC<Props> = ({usuario}) => {
   // Buscador y sugerencias
   const [busqueda, setBusqueda] = useState<string>('');
   const [sugerencias, setSugerencias] = useState<Producto[]>([]);
@@ -142,16 +146,41 @@ export const Ventas: React.FC = () => {
   const recibidoNum = parseFloat(montoRecibido) || 0;
   const cambio = recibidoNum - totalVenta;
 
-  const handleFinalizarVenta = () => {
-    if (metodoPago === 'efectivo') {
-      if (recibidoNum < totalVenta) {
-        alert('⚠️ El monto recibido es menor al total de la venta.');
-        return;
-      }
+  const handleFinalizarVenta = async () => {
+    if (metodoPago === 'efectivo' && recibidoNum < totalVenta) {
+      alert('⚠️ El monto recibido es menor al total de la venta.');
+      return;
     }
 
-    alert('🎉 ¡Venta Exitosa!');
-    limpiarVenta();
+    if (!window.api) return;
+
+    // Estructurar la venta completa
+    const payload = {
+      usuario_id: usuario.id,
+      usuario_name: usuario.username,
+      metodo_pago: metodoPago,
+      total: totalVenta,
+      monto_recibido: metodoPago === 'efectivo' ? recibidoNum : totalVenta,
+      cambio: metodoPago === 'efectivo' ? cambio : 0,
+      items: carrito.map((item) => ({
+        producto_id: item.producto.id!,
+        articulo: item.producto.articulo,
+        codigo_barras: item.producto.codigo_barras,
+        precio_unitario: item.producto.precio,
+        costo_unitario: item.producto.costo,
+        cantidad: item.cantidad,
+        subtotal: item.subtotal,
+      })),
+    };
+
+    const res = await window.api.procesarVenta(payload);
+
+    if (res.success) {
+      alert(`🎉 ¡Venta Exitosa!\nFolio Generado: ${res.folio}`);
+      limpiarVenta();
+    } else {
+      alert(`❌ Error al procesar venta: ${res.error}`);
+    }
   };
 
   return (
