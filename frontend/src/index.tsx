@@ -18,7 +18,10 @@ declare global {
       registrarUsuario: (u: string, p: string, code: string) => Promise<{ success: boolean; rol?: string; error?: string }>;
       loginUsuario: (u: string, p: string) => Promise<{ success: boolean; user?: { id: number; username: string; rol: string }; error?: string }>;
       procesarVenta: (payload: any) => Promise<{ success: boolean; folio?: string; error?: string }>;
-      obtenerCierreCaja: (usuarioId?: number) => Promise<{ success: boolean; cierre?: any; error?: string }>;
+      obtenerCierreCaja: () => Promise<{ success: boolean; fecha_ultimo_cierre?: string; cierre?: any; error?: string }>;
+      guardarCierreCaja: (usuario: string, datos: any) => Promise<{ success: boolean; error?: string }>;
+      imprimirTicket: (ticketData: any) => Promise<{ success: boolean; error?: string }>;
+      imprimirCierre: (datosCierre: any) => Promise<{ success: boolean; error?: string }>;
     };
   }
 }

@@ -10,5 +10,8 @@ contextBridge.exposeInMainWorld('api', {
   registrarUsuario: (u: string, p: string, code: string) => ipcRenderer.invoke('registrar-usuario', u, p, code),
   loginUsuario: (u: string, p: string) => ipcRenderer.invoke('login-usuario', u, p),
   procesarVenta: (payload: any) => ipcRenderer.invoke('procesar-venta', payload),
-  obtenerCierreCaja: (usuarioId?: number) => ipcRenderer.invoke('obtener-cierre-caja', usuarioId),
+  obtenerCierreCaja: () => ipcRenderer.invoke('obtener-cierre-caja'),
+  guardarCierreCaja: (usuario: string, datos: any) => ipcRenderer.invoke('guardar-cierre-caja', usuario, datos),
+  imprimirTicket: (ticketData: any) => ipcRenderer.invoke('imprimir-ticket', ticketData),
+  imprimirCierre: (datosCierre: any) => ipcRenderer.invoke('imprimir-cierre', datosCierre),
 });

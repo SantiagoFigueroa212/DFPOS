@@ -60,6 +60,15 @@ export function initDatabase() {
       subtotal REAL NOT NULL,
       FOREIGN KEY(venta_id) REFERENCES ventas(id)
     );
+    CREATE TABLE IF NOT EXISTS cierres_caja (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      fecha_cierre TEXT NOT NULL,
+      total_efectivo REAL NOT NULL,
+      total_tarjeta REAL NOT NULL,
+      total_ventas REAL NOT NULL,
+      total_tickets INTEGER NOT NULL,
+      cerrado_por TEXT NOT NULL
+    );
   `);
 
   console.log('Base de datos SQLite local lista en:', dbPath);

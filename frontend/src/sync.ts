@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { getDb } from './database';
+import { imprimirTicketRAW, TicketData } from './printer';
 
 const DJANGO_API_URL = 'http://127.0.0.1:8000/api';
 
@@ -193,28 +194,28 @@ export function procesarVentaLocal(payload: VentaPayload) {
 export function obtenerCierreCajaActual(usuarioId?: number) {
   const db = getDb();
   try {
-    // Si se pasa usuarioId se filtra por turno de ese cajero, si no, global del día
-    let query = `
+    // 1. Obtener la fecha/hora del último cierre realizado
+    const ultimoCierreStmt = db.prepare('SELECT fecha_cierre FROM cierres_caja ORDER BY id DESC LIMIT 1');
+    const ultimoCierre = ultimoCierreStmt.get() as { fecha_cierre: string } | undefined;
+
+    const fechaInicio = ultimoCierre ? ultimoCierre.fecha_cierre : '1970-01-01 00:00:00';
+
+    // 2. Sumar ventas entre el último cierre y el momento actual
+    const stmt = db.prepare(`
       SELECT 
         SUM(CASE WHEN metodo_pago = 'efectivo' THEN total ELSE 0 END) as total_efectivo,
         SUM(CASE WHEN metodo_pago = 'tarjeta' THEN total ELSE 0 END) as total_tarjeta,
         SUM(total) as total_ventas,
         COUNT(id) as total_tickets
       FROM ventas 
-      WHERE DATE(creado_en) = DATE('now', 'localtime')
-    `;
+      WHERE creado_en > ?
+    `);
 
-    const params: any[] = [];
-    if (usuarioId) {
-      query += ` AND usuario_id = ?`;
-      params.push(usuarioId);
-    }
-
-    const stmt = db.prepare(query);
-    const resultado = stmt.get(...params) as any;
+    const resultado = stmt.get(fechaInicio) as any;
 
     return {
       success: true,
+      fecha_ultimo_cierre: ultimoCierre ? ultimoCierre.fecha_cierre : 'Inicio de operaciones',
       cierre: {
         total_efectivo: resultado.total_efectivo || 0,
         total_tarjeta: resultado.total_tarjeta || 0,
@@ -223,6 +224,20 @@ export function obtenerCierreCajaActual(usuarioId?: number) {
       },
     };
   } catch (error: any) {
-    return { success: false, error: 'Error al consultar cierre de caja.' };
+    return { success: false, error: 'Error al consultar acumulado de caja.' };
+  }
+}
+
+export function guardarCierreCaja(cerradoPor: string, datos: { total_efectivo: number; total_tarjeta: number; total_ventas: number; total_tickets: number }) {
+  const db = getDb();
+  try {
+    const stmt = db.prepare(`
+      INSERT INTO cierres_caja (fecha_cierre, total_efectivo, total_tarjeta, total_ventas, total_tickets, cerrado_por)
+      VALUES (DATETIME('now', 'localtime'), ?, ?, ?, ?, ?)
+    `);
+    stmt.run(datos.total_efectivo, datos.total_tarjeta, datos.total_ventas, datos.total_tickets, cerradoPor);
+    return { success: true };
+  } catch (error: any) {
+    return { success: false, error: 'Error al registrar el cierre de caja.' };
   }
 }

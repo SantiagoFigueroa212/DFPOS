@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import { initDatabase } from './database';
+import { imprimirTicketRAW, imprimirTicketCierreRAW } from './printer';
 import { 
   sincronizarCatalogo, 
   buscarProductosInventario, 
@@ -9,6 +10,7 @@ import {
   eliminarProductoLocal,
   procesarVentaLocal,
   obtenerCierreCajaActual,
+  guardarCierreCaja,
 } from './sync';
 import { registrarUsuario, loginUsuario } from './auth';
 
@@ -21,12 +23,15 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'Deportes Figueroa - POS',
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
     },
   });
+
+  mainWindow.setMenu(null);
 
   mainWindow.loadFile(path.join(__dirname, '../public/index.html'));
 
@@ -60,4 +65,7 @@ ipcMain.handle('eliminar-producto', (_, id: number) => eliminarProductoLocal(id)
 ipcMain.handle('registrar-usuario', (_, u: string, p: string, c: string) => registrarUsuario(u, p, c));
 ipcMain.handle('login-usuario', (_, u: string, p: string) => loginUsuario(u, p));
 ipcMain.handle('procesar-venta', (_, payload: any) => procesarVentaLocal(payload));
-ipcMain.handle('obtener-cierre-caja', (_, usuarioId?: number) => obtenerCierreCajaActual(usuarioId));
+ipcMain.handle('obtener-cierre-caja', () => obtenerCierreCajaActual());
+ipcMain.handle('guardar-cierre-caja', (_, u: string, datos: any) => guardarCierreCaja(u, datos));
+ipcMain.handle('imprimir-ticket', async (_, ticketData: any) => {return await imprimirTicketRAW(ticketData);});
+ipcMain.handle('imprimir-cierre', async (_, datosCierre: any) => {return await imprimirTicketCierreRAW(datosCierre);});
