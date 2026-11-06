@@ -28,11 +28,16 @@ const CMD = {
   TEXT_NORMAL: `${GS}! \x00`,
   TEXT_DOUBLE_HEIGHT: `${GS}!\x01`,
   TEXT_BIG: `${GS}!\x11`,
+  DRAWER_KICK: '\x1Bp\x00\x19\xFF',
   CUT_FULL: `${GS}V\x41\x00`,
 };
 
 export function generarComandosEscPos(data: TicketData): Buffer {
   let p = '';
+
+  if (data.metodo_pago === 'efectivo') {
+    p += CMD.DRAWER_KICK;
+  }
 
   // 1. Inicializar
   p += CMD.RESET;
@@ -137,6 +142,7 @@ export interface TicketCierreData {
 
 export function generarComandosCierreEscPos(data: TicketCierreData): Buffer {
   let p = '';
+  p += CMD.DRAWER_KICK;
 
   // 1. Inicializar y Encabezado
   p += CMD.RESET;
