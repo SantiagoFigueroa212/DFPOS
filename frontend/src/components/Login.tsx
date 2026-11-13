@@ -1,111 +1,194 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { UsuarioSesion } from '../types';
 
 interface Props {
-  onLoginSuccess: (usuario: UsuarioSesion) => void;
+  onLoginExitoso: (user: UsuarioSesion) => void;
 }
 
-export const Login: React.FC<Props> = ({ onLoginSuccess }) => {
-  const [esRegistro, setEsRegistro] = useState<boolean>(false);
-  const [username, setUsername] = useState<string>('');
-  const [password, setPassword] = useState<string>('');
-  const [codigoMaestro, setCodigoMaestro] = useState<string>('');
-  const [error, setError] = useState<string>('');
+export const Login: React.FC<Props> = ({ onLoginExitoso }) => {
+  const [cargando, setCargando] = useState<boolean>(true);
+  const [esPrimerArranque, setEsPrimerArranque] = useState<boolean>(false);
+  const [modoRegistroEmpleado, setModoRegistroEmpleado] = useState<boolean>(false);
+
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [codigoEmpleado, setCodigoEmpleado] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    verificarEstadoInicial();
+  }, []);
+
+  const verificarEstadoInicial = async () => {
+    if (window.api && window.api.existenUsuarios) {
+      try {
+        const existen = await window.api.existenUsuarios();
+        setEsPrimerArranque(!existen);
+      } catch (e) {
+        console.error('Error verificando usuarios:', e);
+      }
+    }
+    setCargando(false);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!window.api) return;
 
-    if (!username.trim() || !password.trim()) {
-      setError('Ingresa usuario y contraseña.');
+    // 1. FLUJO DE PRIMERA VEZ: Crear Manager + Definir Código Maestro de Empleados
+    if (esPrimerArranque) {
+      const res = await window.api.configurarPrimerArranque(username, password, codigoEmpleado);
+      if (res.success) {
+        alert('🎉 ¡Sistema configurado! Tu cuenta de Manager y el código maestro para empleados han sido guardados.');
+        setEsPrimerArranque(false);
+        setPassword('');
+        setCodigoEmpleado('');
+      } else {
+        setError(res.error || 'Error en la configuración inicial.');
+      }
       return;
     }
 
-    if (esRegistro) {
-      const res = await window.api?.registrarUsuario(username, password, codigoMaestro);
-      if (res?.success) {
-        alert(`¡Usuario registrado como ${res.rol?.toUpperCase()}!`);
-        setEsRegistro(false);
+    // 2. FLUJO DE AUTO-REGISTRO DE EMPLEADO CON CÓDIGO
+    if (modoRegistroEmpleado) {
+      const res = await window.api.registrarUsuario(username, password, codigoEmpleado);
+      if (res.success) {
+        alert('✅ Cuenta de EMPLEADO creada correctamente. Ahora inicia sesión.');
+        setModoRegistroEmpleado(false);
         setPassword('');
+        setCodigoEmpleado('');
       } else {
-        setError(res?.error || 'Error al registrar.');
+        setError(res.error || 'Error al registrar empleado.');
       }
+      return;
+    }
+
+    // 3. FLUJO DE LOGIN NORMAL
+    const res = await window.api.loginUsuario(username, password);
+    if (res.success && res.user) {
+      onLoginExitoso(res.user as UsuarioSesion);
     } else {
-      const res = await window.api?.loginUsuario(username, password);
-      if (res?.success && res.user) {
-        onLoginSuccess({
-          id: res.user.id,
-          username: res.user.username,
-          rol: res.user.rol as 'manager' | 'empleado',
-        });
-      } else {
-        setError(res?.error || 'Credenciales incorrectas.');
-      }
+      setError(res.error || 'Usuario o contraseña incorrectos.');
     }
   };
 
-  return (
-    <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100vh', backgroundColor: '#f0f2f5' }}>
-      <div style={{ width: '360px', padding: '30px', backgroundColor: 'white', borderRadius: '8px', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
-        <h2 style={{ textAlign: 'center', color: '#1a202c', marginBottom: '20px' }}>
-          {esRegistro ? 'Registrar Nuevo Usuario' : 'Iniciar Sesión'}
-        </h2>
+  if (cargando) {
+    return (
+      <div style={{ height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center', backgroundColor: '#1a202c', color: 'white' }}>
+        Cargando sistema...
+      </div>
+    );
+  }
 
-        {error && (
-          <div style={{ padding: '10px', backgroundColor: '#fed7d7', color: '#9b2c2c', borderRadius: '4px', marginBottom: '15px', fontSize: '14px' }}>
-            {error}
+  return (
+    <div style={{ height: '100vh', display: 'flex', justifyContent: 'center', alignItems: 'center', backgroundColor: '#1a202c' }}>
+      <div style={{ backgroundColor: 'white', padding: '40px', borderRadius: '10px', width: '410px', boxShadow: '0 10px 25px rgba(0,0,0,0.3)' }}>
+        <h2 style={{ margin: '0 0 5px 0', textAlign: 'center', color: '#2d3748' }}>Deportes Figueroa</h2>
+        <p style={{ margin: '0 0 20px 0', textAlign: 'center', color: '#718096', fontSize: '14px' }}>
+          {esPrimerArranque
+            ? 'Configuración Inicial del Sistema'
+            : modoRegistroEmpleado
+            ? 'Alta de Empleado en Turno'
+            : 'Punto de Venta - Iniciar Sesión'}
+        </p>
+
+        {esPrimerArranque && (
+          <div style={{ backgroundColor: '#ebf8ff', border: '1px solid #90cdf4', color: '#2b6cb0', padding: '12px', borderRadius: '6px', fontSize: '13px', marginBottom: '20px', lineHeight: '1.4' }}>
+            <strong>¡Bienvenido! Es tu primera vez accediendo.</strong><br />
+            Crea tu cuenta de <strong>Manager Principal</strong> y define un <strong>Código Maestro</strong> que servirá para autorizar el registro de empleados cuando no estés en tienda.
           </div>
         )}
 
-        <form onSubmit={handleSubmit}>
-          <div style={{ marginBottom: '15px' }}>
-            <label style={{ display: 'block', fontSize: '14px', marginBottom: '5px', fontWeight: 'bold' }}>Usuario:</label>
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '15px' }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '5px', color: '#4a5568' }}>
+              {esPrimerArranque ? 'Usuario del Manager:' : 'Usuario:'}
+            </label>
             <input
               type="text"
+              required
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              style={{ width: '100%', padding: '8px', boxSizing: 'border-box', borderRadius: '4px', border: '1px solid #ccc' }}
+              placeholder={esPrimerArranque ? 'Ej. admin_figueroa' : 'Ingresa tu usuario'}
+              style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #cbd5e0', boxSizing: 'border-box' }}
             />
           </div>
 
-          <div style={{ marginBottom: '15px' }}>
-            <label style={{ display: 'block', fontSize: '14px', marginBottom: '5px', fontWeight: 'bold' }}>Contraseña:</label>
+          <div>
+            <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '5px', color: '#4a5568' }}>
+              {esPrimerArranque ? 'Contraseña de tu cuenta:' : 'Contraseña:'}
+            </label>
             <input
               type="password"
+              required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              style={{ width: '100%', padding: '8px', boxSizing: 'border-box', borderRadius: '4px', border: '1px solid #ccc' }}
+              placeholder="••••••••"
+              style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #cbd5e0', boxSizing: 'border-box' }}
             />
           </div>
 
-          {esRegistro && (
-            <div style={{ marginBottom: '15px' }}>
-              <label style={{ display: 'block', fontSize: '14px', marginBottom: '5px', fontWeight: 'bold' }}>Código Maestro:</label>
+          {(esPrimerArranque || modoRegistroEmpleado) && (
+            <div>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 'bold', marginBottom: '5px', color: '#4a5568' }}>
+                {esPrimerArranque
+                  ? 'Define el Código Maestro para Empleados:'
+                  : 'Código Maestro de Autorización:'}
+              </label>
               <input
                 type="password"
-                value={codigoMaestro}
-                onChange={(e) => setCodigoMaestro(e.target.value)}
-                style={{ width: '100%', padding: '8px', boxSizing: 'border-box', borderRadius: '4px', border: '1px solid #ccc' }}
+                required
+                value={codigoEmpleado}
+                onChange={(e) => setCodigoEmpleado(e.target.value)}
+                placeholder={esPrimerArranque ? 'Clave secreta para dar de alta cajeros' : 'Solicítalo al Manager'}
+                style={{ width: '100%', padding: '10px', borderRadius: '5px', border: '1px solid #cbd5e0', boxSizing: 'border-box' }}
               />
+            </div>
+          )}
+
+          {error && (
+            <div style={{ color: '#e53e3e', fontSize: '13px', textAlign: 'center', backgroundColor: '#fff5f5', padding: '8px', borderRadius: '4px' }}>
+              {error}
             </div>
           )}
 
           <button
             type="submit"
-            style={{ width: '100%', padding: '10px', backgroundColor: '#3182ce', color: 'white', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer', marginTop: '10px' }}
+            style={{
+              marginTop: '5px',
+              padding: '12px',
+              backgroundColor: esPrimerArranque ? '#38a169' : '#3182ce',
+              color: 'white',
+              border: 'none',
+              borderRadius: '5px',
+              fontSize: '16px',
+              fontWeight: 'bold',
+              cursor: 'pointer',
+            }}
           >
-            {esRegistro ? 'Registrar Cuenta' : 'Ingresar al POS'}
+            {esPrimerArranque
+              ? 'Guardar Configuración y Crear Manager'
+              : modoRegistroEmpleado
+              ? 'Registrar Empleado'
+              : 'Entrar a Caja'}
           </button>
         </form>
 
-        <hr style={{ margin: '20px 0', border: 'none', borderTop: '1px solid #e2e8f0' }} />
-
-        <button
-          onClick={() => { setEsRegistro(!esRegistro); setError(''); }}
-          style={{ width: '100%', background: 'none', border: 'none', color: '#2b6cb0', cursor: 'pointer', fontSize: '14px' }}
-        >
-          {esRegistro ? '¿Ya tienes cuenta? Inicia Sesión' : '¿No tienes cuenta? Regístrate aquí'}
-        </button>
+        {!esPrimerArranque && (
+          <div style={{ marginTop: '20px', textAlign: 'center' }}>
+            <button
+              type="button"
+              onClick={() => {
+                setModoRegistroEmpleado(!modoRegistroEmpleado);
+                setError('');
+              }}
+              style={{ background: 'none', border: 'none', color: '#3182ce', cursor: 'pointer', fontSize: '13px', textDecoration: 'underline' }}
+            >
+              {modoRegistroEmpleado ? '← Volver a Iniciar Sesión' : '¿Eres empleado nuevo? Regístrate con código'}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

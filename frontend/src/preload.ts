@@ -14,4 +14,10 @@ contextBridge.exposeInMainWorld('api', {
   guardarCierreCaja: (usuario: string, datos: any) => ipcRenderer.invoke('guardar-cierre-caja', usuario, datos),
   imprimirTicket: (ticketData: any) => ipcRenderer.invoke('imprimir-ticket', ticketData),
   imprimirCierre: (datosCierre: any) => ipcRenderer.invoke('imprimir-cierre', datosCierre),
+  existenUsuarios: () => ipcRenderer.invoke('existen-usuarios'),
+  listarUsuarios: () => ipcRenderer.invoke('listar-usuarios'),
+  crearUsuarioPorManager: (u: string, p: string, rol: 'manager' | 'empleado') => ipcRenderer.invoke('crear-usuario-manager', u, p, rol),
+  eliminarUsuario: (id: number) => ipcRenderer.invoke('eliminar-usuario', id),
+  configurarPrimerArranque: (u: string, p: string, cod: string) => ipcRenderer.invoke('configurar-primer-arranque', u, p, cod),
+  actualizarCodigoEmpleados: (cod: string) => ipcRenderer.invoke('actualizar-codigo-empleados', cod),
 });

@@ -69,6 +69,10 @@ export function initDatabase() {
       total_tickets INTEGER NOT NULL,
       cerrado_por TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS configuracion (
+      clave TEXT PRIMARY KEY,
+      valor TEXT NOT NULL
+    );
   `);
 
   console.log('Base de datos SQLite local lista en:', dbPath);

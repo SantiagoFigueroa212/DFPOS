@@ -5,6 +5,7 @@ import { Login } from './components/Login';
 import { Inventario } from './components/Inventario';
 import { Ventas } from './components/Ventas'
 import { CierreCaja } from './components/CierreCaja';
+import { Usuarios } from './components/Usuarios';
 
 declare global {
   interface Window {
@@ -22,16 +23,22 @@ declare global {
       guardarCierreCaja: (usuario: string, datos: any) => Promise<{ success: boolean; error?: string }>;
       imprimirTicket: (ticketData: any) => Promise<{ success: boolean; error?: string }>;
       imprimirCierre: (datosCierre: any) => Promise<{ success: boolean; error?: string }>;
+      existenUsuarios: () => Promise<boolean>;
+      listarUsuarios: () => Promise<{ success: boolean; usuarios?: any[]; error?: string }>;
+      crearUsuarioPorManager: (u: string, p: string, rol: 'manager' | 'empleado') => Promise<{ success: boolean; error?: string }>;
+      eliminarUsuario: (id: number) => Promise<{ success: boolean; error?: string }>;
+      configurarPrimerArranque: (u: string, p: string, cod: string) => Promise<{ success: boolean; error?: string }>;
+      ctualizarCodigoEmpleados: (cod: string) => Promise<{ success: boolean; error?: string }>;
     };
   }
 }
 
 const App = () => {
   const [usuario, setUsuario] = useState<UsuarioSesion | null>(null);
-  const [tabActual, setTabActual] = useState<'ventas' | 'inventario' | 'cierre'>('ventas');
+  const [tabActual, setTabActual] = useState<'ventas' | 'inventario' | 'cierre' | 'usuarios' >('ventas');
 
   if (!usuario) {
-    return <Login onLoginSuccess={(u) => { setUsuario(u); setTabActual('ventas'); }} />;
+    return <Login onLoginExitoso={(u) => { setUsuario(u); setTabActual('ventas'); }} />;
   }
 
   return (
@@ -71,6 +78,22 @@ const App = () => {
         >
           📊 Cierre de Caja
         </button>
+        {usuario.rol === 'manager' && (
+          <button
+            onClick={() => setTabActual('usuarios')}
+            style={{
+              padding: '8px 16px',
+              borderRadius: '4px',
+              border: 'none',
+              cursor: 'pointer',
+              fontWeight: 'bold',
+              backgroundColor: tabActual === 'usuarios' ? '#3182ce' : '#4a5568',
+              color: 'white',
+            }}
+          >
+            👥 Usuarios
+          </button>
+        )}
       </nav>
 
       <main style={{ padding: '30px', flex: 1 }}>
@@ -79,6 +102,7 @@ const App = () => {
         {tabActual === 'inventario' && usuario.rol === 'manager' && <Inventario />}
 
         {tabActual === 'cierre' && <CierreCaja usuario={usuario} />}
+        {tabActual === 'usuarios' && usuario.rol === 'manager' && <Usuarios usuarioActual={usuario} />}
       </main>
     </div>
   );

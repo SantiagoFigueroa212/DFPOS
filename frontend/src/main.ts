@@ -11,8 +11,17 @@ import {
   procesarVentaLocal,
   obtenerCierreCajaActual,
   guardarCierreCaja,
+  
 } from './sync';
-import { registrarUsuario, loginUsuario } from './auth';
+import { registrarUsuario,
+  loginUsuario,
+  existenUsuarios, 
+  listarUsuarios, 
+  crearUsuarioPorManager,
+  actualizarCodigoEmpleados,
+  eliminarUsuario,
+  configurarPrimerArranque,
+ } from './auth';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -69,3 +78,9 @@ ipcMain.handle('obtener-cierre-caja', () => obtenerCierreCajaActual());
 ipcMain.handle('guardar-cierre-caja', (_, u: string, datos: any) => guardarCierreCaja(u, datos));
 ipcMain.handle('imprimir-ticket', async (_, ticketData: any) => {return await imprimirTicketRAW(ticketData);});
 ipcMain.handle('imprimir-cierre', async (_, datosCierre: any) => {return await imprimirTicketCierreRAW(datosCierre);});
+ipcMain.handle('existen-usuarios', () => existenUsuarios());
+ipcMain.handle('listar-usuarios', () => listarUsuarios());
+ipcMain.handle('crear-usuario-manager', (_, u: string, p: string, rol: 'manager' | 'empleado') => crearUsuarioPorManager(u, p, rol));
+ipcMain.handle('eliminar-usuario', (_, id: number) => eliminarUsuario(id));
+ipcMain.handle('configurar-primer-arranque', (_, u: string, p: string, cod: string) => configurarPrimerArranque(u, p, cod));
+ipcMain.handle('actualizar-codigo-empleados', (_, cod: string) => actualizarCodigoEmpleados(cod));
