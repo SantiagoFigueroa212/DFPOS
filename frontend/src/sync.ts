@@ -1,24 +1,31 @@
 import axios from 'axios';
 import { getDb } from './database';
-import { imprimirTicketRAW, TicketData } from './printer';
 
-const DJANGO_API_URL = 'http://127.0.0.1:8000/api';
+const CLOUD_API_URL = process.env.CLOUD_API_URL;
+const POS_SYNC_TOKEN = process.env.POS_SYNC_TOKEN;
 
 export async function sincronizarCatalogo() {
+  if (!CLOUD_API_URL || !POS_SYNC_TOKEN) {
+    return { success: false, error: 'Falta configurar CLOUD_API_URL o POS_SYNC_TOKEN en .env' };
+  }
+
   try {
-    const response = await axios.get(`${DJANGO_API_URL}/productos/`);
+    const response = await axios.get(`${CLOUD_API_URL}/productos/`, {
+      headers: { 'X-Terminal-Token': POS_SYNC_TOKEN },
+    });
     const productos = response.data;
     const db = getDb();
     
     const insertStmt = db.prepare(`
-      INSERT INTO productos (id, articulo, codigo_barras, precio, costo, stock, actualizado_en)
-      VALUES (@id, @articulo, @codigo_barras, @precio, @costo, @stock, DATETIME('now'))
+      INSERT INTO productos (id, articulo, codigo_barras, precio, costo, stock, actualizado_en, sincronizado)
+      VALUES (@id, @articulo, @codigo_barras, @precio, @costo, @stock, DATETIME('now'), 1)
       ON CONFLICT(codigo_barras) DO UPDATE SET
         articulo = excluded.articulo,
         precio = excluded.precio,
         costo = excluded.costo,
         stock = excluded.stock,
-        actualizado_en = DATETIME('now')
+        actualizado_en = DATETIME('now'),
+        sincronizado = 1
     `);
 
     const transaction = db.transaction((listaProductos) => {
@@ -64,8 +71,8 @@ export function agregarProductoLocal(prod: { articulo: string; codigo_barras: st
   const db = getDb();
   try {
     const stmt = db.prepare(`
-      INSERT INTO productos (articulo, codigo_barras, precio, costo, stock, actualizado_en)
-      VALUES (?, ?, ?, ?, ?, DATETIME('now'))
+      INSERT INTO productos (articulo, codigo_barras, precio, costo, stock, actualizado_en, sincronizado)
+      VALUES (?, ?, ?, ?, ?, DATETIME('now'), 0)
     `);
     const result = stmt.run(prod.articulo, prod.codigo_barras, prod.precio, prod.costo, prod.stock);
     return { success: true, id: result.lastInsertRowid };
@@ -83,7 +90,7 @@ export function editarProductoLocal(id: number, prod: { articulo: string; codigo
   try {
     const stmt = db.prepare(`
       UPDATE productos 
-      SET articulo = ?, codigo_barras = ?, precio = ?, costo = ?, stock = ?, actualizado_en = DATETIME('now')
+      SET articulo = ?, codigo_barras = ?, precio = ?, costo = ?, stock = ?, actualizado_en = DATETIME('now'), sincronizado = 0
       WHERE id = ?
     `);
     stmt.run(prod.articulo, prod.codigo_barras, prod.precio, prod.costo, prod.stock, id);
@@ -125,7 +132,7 @@ export interface VentaPayload {
   items: ItemVentaPayload[];
 }
 
-// 🛒 Registrar Venta (Descuenta stock, genera Folio Único y guarda Venta)
+// 🛒 Registrar Venta (Descuenta stock, genera Folio Único, guarda Venta y encola para Nube)
 export function procesarVentaLocal(payload: VentaPayload) {
   const db = getDb();
 
@@ -159,7 +166,7 @@ export function procesarVentaLocal(payload: VentaPayload) {
 
       const stmtRestarStock = db.prepare(`
         UPDATE productos 
-        SET stock = stock - ? 
+        SET stock = stock - ?, actualizado_en = DATETIME('now'), sincronizado = 0
         WHERE id = ?
       `);
 
@@ -179,10 +186,38 @@ export function procesarVentaLocal(payload: VentaPayload) {
         stmtRestarStock.run(item.cantidad, item.producto_id);
       }
 
+      // 4. Encolar venta en ventas_pendientes (Outbox para sincronización con la nube)
+      const payloadNube = {
+        folio,
+        fecha: new Date().toISOString(),
+        subtotal: Number((data.total / 1.16).toFixed(2)),
+        iva: Number((data.total - data.total / 1.16).toFixed(2)),
+        total: Number(data.total.toFixed(2)),
+        metodo_pago: data.metodo_pago,
+        cajero: data.usuario_name,
+        items: data.items.map((item) => ({
+          codigo_barras: item.codigo_barras || '',
+          descripcion: item.articulo,
+          cantidad: item.cantidad,
+          precio_unitario: Number(item.precio_unitario.toFixed(2)),
+          importe: Number(item.subtotal.toFixed(2)),
+        })),
+      };
+
+      const stmtPendiente = db.prepare(`
+        INSERT OR REPLACE INTO ventas_pendientes (folio, payload_json, creado_en)
+        VALUES (?, ?, DATETIME('now', 'localtime'))
+      `);
+      stmtPendiente.run(folio, JSON.stringify(payloadNube));
+
       return { folio, ventaId };
     });
 
     const resultado = realizarVenta(payload);
+
+    // Intento inmediato asíncrono en segundo plano (sin bloquear el ticket si no hay internet)
+    sincronizarNubePendientes();
+
     return { success: true, folio: resultado.folio };
   } catch (error: any) {
     console.error('Error al procesar la venta:', error.message);
@@ -240,4 +275,89 @@ export function guardarCierreCaja(cerradoPor: string, datos: { total_efectivo: n
   } catch (error: any) {
     return { success: false, error: 'Error al registrar el cierre de caja.' };
   }
+}
+
+// ☁️ Worker de Sincronización Resiliente hacia la Nube (Ventas e Inventario)
+let sincronizandoNube = false;
+
+export async function sincronizarNubePendientes() {
+  if (!CLOUD_API_URL || !POS_SYNC_TOKEN) return;
+  if (sincronizandoNube) return;
+  sincronizandoNube = true;
+
+  try {
+    const db = getDb();
+    if (!db) return;
+
+    // 1. Subir ventas pendientes (lotes de 25)
+    const pendientes = db
+      .prepare('SELECT folio, payload_json FROM ventas_pendientes ORDER BY creado_en ASC LIMIT 25')
+      .all() as { folio: string; payload_json: string }[];
+
+    if (pendientes.length > 0) {
+      const loteVentas = pendientes.map((row) => JSON.parse(row.payload_json));
+      const resVentas = await axios.post(
+        `${CLOUD_API_URL}/sync/ventas`,
+        { ventas: loteVentas },
+        {
+          headers: { 'X-Terminal-Token': POS_SYNC_TOKEN },
+          timeout: 8000,
+        }
+      );
+
+      if (resVentas.status >= 200 && resVentas.status < 300) {
+        const stmtBorrar = db.prepare('DELETE FROM ventas_pendientes WHERE folio = ?');
+        const eliminarLote = db.transaction((folios: string[]) => {
+          for (const f of folios) stmtBorrar.run(f);
+        });
+        eliminarLote(pendientes.map((p) => p.folio));
+      }
+    }
+
+    // 2. Subir inventario modificado (lotes de 50)
+    const productosModificados = db
+      .prepare('SELECT id, codigo_barras, articulo, precio, stock FROM productos WHERE sincronizado = 0 LIMIT 50')
+      .all() as { id: number; codigo_barras: string; articulo: string; precio: number; stock: number }[];
+
+    if (productosModificados.length > 0) {
+      const loteProductos = productosModificados.map((p) => ({
+        id_local: p.id,
+        codigo_barras: p.codigo_barras || null,
+        nombre: p.articulo,
+        precio: Number(p.precio.toFixed(2)),
+        stock: p.stock,
+      }));
+
+      const resProductos = await axios.post(
+        `${CLOUD_API_URL}/sync/inventario`,
+        { productos: loteProductos },
+        {
+          headers: { 'X-Terminal-Token': POS_SYNC_TOKEN },
+          timeout: 8000,
+        }
+      );
+
+      if (resProductos.status >= 200 && resProductos.status < 300) {
+        const stmtMarcar = db.prepare('UPDATE productos SET sincronizado = 1 WHERE id = ?');
+        const marcarLote = db.transaction((ids: number[]) => {
+          for (const id of ids) stmtMarcar.run(id);
+        });
+        marcarLote(productosModificados.map((p) => p.id));
+      }
+    }
+  } catch (error) {
+    // Sin conexión o servidor aún apagado: los registros quedan intactos en SQLite para el próximo ciclo
+  } finally {
+    sincronizandoNube = false;
+  }
+}
+
+export function iniciarWorkerSincronizacion(intervaloMs = 30000) {
+  setTimeout(() => {
+    sincronizarNubePendientes();
+  }, 5000);
+
+  setInterval(() => {
+    sincronizarNubePendientes();
+  }, intervaloMs);
 }

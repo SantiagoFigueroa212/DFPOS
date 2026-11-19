@@ -1,3 +1,4 @@
+import 'dotenv/config'
 import { app, BrowserWindow, ipcMain } from 'electron';
 import path from 'path';
 import { initDatabase } from './database';
@@ -11,6 +12,7 @@ import {
   procesarVentaLocal,
   obtenerCierreCajaActual,
   guardarCierreCaja,
+  iniciarWorkerSincronizacion,
   
 } from './sync';
 import { registrarUsuario,
@@ -51,6 +53,7 @@ function createWindow() {
 
 app.whenReady().then(() => {
   initDatabase();
+  iniciarWorkerSincronizacion(30000);
   createWindow();
 
   app.on('activate', () => {

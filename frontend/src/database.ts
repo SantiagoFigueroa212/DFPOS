@@ -22,7 +22,7 @@ export function initDatabase() {
     CREATE INDEX IF NOT EXISTS idx_productos_codigo ON productos(codigo_barras);
 
     CREATE TABLE IF NOT EXISTS ventas_pendientes (
-      uuid_local TEXT PRIMARY KEY,
+      folio TEXT PRIMARY KEY,
       payload_json TEXT NOT NULL,
       creado_en TEXT NOT NULL
     );
@@ -74,6 +74,11 @@ export function initDatabase() {
       valor TEXT NOT NULL
     );
   `);
+  try {
+    db.exec(`ALTER TABLE productos ADD COLUMN sincronizado INTEGER NOT NULL DEFAULT 0;`);
+  } catch (e) {
+    // La columna ya existe, ignorar
+  }
 
   console.log('Base de datos SQLite local lista en:', dbPath);
 }

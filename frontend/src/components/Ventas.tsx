@@ -29,6 +29,11 @@ export const Ventas: React.FC<Props> = ({usuario}) => {
   const inputBusquedaRef = useRef<HTMLInputElement>(null);
   const inputEfectivoRef = useRef<HTMLInputElement>(null);
 
+  // Enfocar automáticamente el escáner al abrir la vista de Ventas
+  useEffect(() => {
+    inputBusquedaRef.current?.focus();
+  }, []);
+
   // Buscar sugerencias mientras escribe
   useEffect(() => {
     if (!busqueda.trim()) {
@@ -63,6 +68,10 @@ export const Ventas: React.FC<Props> = ({usuario}) => {
   const handleAgregarAlCarrito = (prod: Producto) => {
     if (prod.stock <= 0) {
       alert('⚠️ Producto sin stock disponible.');
+      setBusqueda('');
+      setSugerencias([]);
+      setProductoSeleccionado(null);
+      setTimeout(() => inputBusquedaRef.current?.focus(), 10);
       return;
     }
 
@@ -90,6 +99,43 @@ export const Ventas: React.FC<Props> = ({usuario}) => {
       }
     });
 
+    setBusqueda('');
+    setSugerencias([]);
+    setProductoSeleccionado(null);
+    setTimeout(() => inputBusquedaRef.current?.focus(), 10);
+  };
+
+  // Manejar escaneo rápido (sin esperar los 150ms del debounce cuando el escáner envía Enter)
+  const handleKeyDownBusqueda = async (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+
+    const termino = busqueda.trim();
+    if (!termino) return;
+
+    // 1. Si ya coincidió exactamente en memoria, agregar al instante
+    if (productoSeleccionado && productoSeleccionado.codigo_barras === termino) {
+      handleAgregarAlCarrito(productoSeleccionado);
+      return;
+    }
+
+    // 2. Si el escáner envió Enter antes de los 150ms de búsqueda, consultar directo a SQLite
+    if (window.api) {
+      const res = await window.api.buscarProductosInventario(termino);
+      if (res && res.length > 0) {
+        const exacto = res.find((p) => p.codigo_barras === termino);
+        if (exacto) {
+          handleAgregarAlCarrito(exacto);
+          return;
+        }
+        if (productoSeleccionado) {
+          handleAgregarAlCarrito(productoSeleccionado);
+          return;
+        }
+      }
+    }
+
+    // 3. Si no hubo coincidencia, limpiar y mantener el foco listo para el siguiente escaneo
     setBusqueda('');
     setSugerencias([]);
     setProductoSeleccionado(null);
@@ -136,10 +182,12 @@ export const Ventas: React.FC<Props> = ({usuario}) => {
     setCarrito([]);
     setItemSeleccionadoIndex(null);
     setBusqueda('');
+    setSugerencias([]);
+    setProductoSeleccionado(null);
     setModalPagoAbierto(false);
     setMontoRecibido('');
     setMetodoPago('efectivo');
-    inputBusquedaRef.current?.focus();
+    setTimeout(() => inputBusquedaRef.current?.focus(), 50);
   };
 
   const totalVenta = carrito.reduce((acc, item) => acc + item.subtotal, 0);
@@ -147,54 +195,54 @@ export const Ventas: React.FC<Props> = ({usuario}) => {
   const cambio = recibidoNum - totalVenta;
 
   const handleFinalizarVenta = async () => {
-  if (metodoPago === 'efectivo' && recibidoNum < totalVenta) {
-    alert('⚠️ El monto recibido es menor al total de la venta.');
-    return;
-  }
+    if (metodoPago === 'efectivo' && recibidoNum < totalVenta) {
+      alert('⚠️ El monto recibido es menor al total de la venta.');
+      return;
+    }
 
-  if (!window.api) return;
+    if (!window.api) return;
 
-  const fechaActual = new Date().toLocaleString('es-MX', { hour12: true });
+    const fechaActual = new Date().toLocaleString('es-MX', { hour12: true });
 
-  const payload = {
-    usuario_id: usuario.id,
-    usuario_name: usuario.username,
-    metodo_pago: metodoPago,
-    total: totalVenta,
-    monto_recibido: metodoPago === 'efectivo' ? recibidoNum : totalVenta,
-    cambio: metodoPago === 'efectivo' ? cambio : 0,
-    items: carrito.map((item) => ({
-      producto_id: item.producto.id!,
-      articulo: item.producto.articulo,
-      codigo_barras: item.producto.codigo_barras,
-      precio_unitario: item.producto.precio,
-      costo_unitario: item.producto.costo,
-      cantidad: item.cantidad,
-      subtotal: item.subtotal,
-    })),
-  };
-
-  const res = await window.api.procesarVenta(payload);
-
-  if (res.success && res.folio) {
-    // 🖨️ Mandar a imprimir el ticket automáticamente
-    await window.api.imprimirTicket({
-      folio: res.folio,
-      fecha: fechaActual,
-      cajero: usuario.username,
+    const payload = {
+      usuario_id: usuario.id,
+      usuario_name: usuario.username,
       metodo_pago: metodoPago,
-      items: payload.items,
       total: totalVenta,
-      pago: recibidoNum,
-      cambio: cambio,
-    });
+      monto_recibido: metodoPago === 'efectivo' ? recibidoNum : totalVenta,
+      cambio: metodoPago === 'efectivo' ? cambio : 0,
+      items: carrito.map((item) => ({
+        producto_id: item.producto.id!,
+        articulo: item.producto.articulo,
+        codigo_barras: item.producto.codigo_barras,
+        precio_unitario: item.producto.precio,
+        costo_unitario: item.producto.costo,
+        cantidad: item.cantidad,
+        subtotal: item.subtotal,
+      })),
+    };
 
-    alert(`🎉 ¡Venta Exitosa!\nFolio Generado: ${res.folio}`);
-    limpiarVenta();
-  } else {
-    alert(`❌ Error al procesar venta: ${res.error}`);
-  }
-};
+    const res = await window.api.procesarVenta(payload);
+
+    if (res.success && res.folio) {
+      // 🖨️ Mandar a imprimir el ticket automáticamente
+      await window.api.imprimirTicket({
+        folio: res.folio,
+        fecha: fechaActual,
+        cajero: usuario.username,
+        metodo_pago: metodoPago,
+        items: payload.items,
+        total: totalVenta,
+        pago: recibidoNum,
+        cambio: cambio,
+      });
+
+      alert(`🎉 ¡Venta Exitosa!\nFolio Generado: ${res.folio}`);
+      limpiarVenta();
+    } else {
+      alert(`❌ Error al procesar venta: ${res.error}`);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', gap: '20px', height: 'calc(100vh - 160px)' }}>
@@ -208,15 +256,12 @@ export const Ventas: React.FC<Props> = ({usuario}) => {
             <input
               ref={inputBusquedaRef}
               type="text"
+              autoFocus
               placeholder="Escanea el código de barras o escribe el nombre..."
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
               style={{ flex: 1, padding: '12px', fontSize: '15px', borderRadius: '4px', border: '1px solid #cbd5e0' }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && productoSeleccionado) {
-                  handleAgregarAlCarrito(productoSeleccionado);
-                }
-              }}
+              onKeyDown={handleKeyDownBusqueda}
             />
           </div>
 
