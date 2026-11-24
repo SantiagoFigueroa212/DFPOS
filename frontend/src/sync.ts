@@ -1,30 +1,33 @@
 import axios from 'axios';
 import { getDb } from './database';
 
-const CLOUD_API_URL = process.env.CLOUD_API_URL;
-const POS_SYNC_TOKEN = process.env.POS_SYNC_TOKEN;
+const SUPABASE_URL = process.env.SUPABASE_URL;
+const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 export async function sincronizarCatalogo() {
-  if (!CLOUD_API_URL || !POS_SYNC_TOKEN) {
-    return { success: false, error: 'Falta configurar CLOUD_API_URL o POS_SYNC_TOKEN en .env' };
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) {
+    return { success: false, error: 'Faltan variables de Supabase en .env' };
   }
 
   try {
-    const response = await axios.get(`${CLOUD_API_URL}/productos/`, {
-      headers: { 'X-Terminal-Token': POS_SYNC_TOKEN },
+    const response = await axios.get(`${SUPABASE_URL}/rest/v1/productos?select=*`, {
+      headers: {
+        apikey: SUPABASE_SERVICE_KEY,
+        Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+      },
     });
     const productos = response.data;
     const db = getDb();
-    
+
     const insertStmt = db.prepare(`
       INSERT INTO productos (id, articulo, codigo_barras, precio, costo, stock, actualizado_en, sincronizado)
-      VALUES (@id, @articulo, @codigo_barras, @precio, @costo, @stock, DATETIME('now'), 1)
+      VALUES (@id, @articulo, @codigo_barras, @precio, @costo, @stock, @actualizado_en, 1)
       ON CONFLICT(codigo_barras) DO UPDATE SET
         articulo = excluded.articulo,
         precio = excluded.precio,
         costo = excluded.costo,
         stock = excluded.stock,
-        actualizado_en = DATETIME('now'),
+        actualizado_en = excluded.actualizado_en,
         sincronizado = 1
     `);
 
@@ -37,6 +40,7 @@ export async function sincronizarCatalogo() {
           precio: prod.precio,
           costo: prod.costo,
           stock: prod.stock,
+          actualizado_en: prod.actualizado_en || new Date().toISOString(),
         });
       }
     });
@@ -44,7 +48,7 @@ export async function sincronizarCatalogo() {
     transaction(productos);
     return { success: true, count: productos.length };
   } catch (error: any) {
-    console.error('Error al sincronizar con Django:', error.message);
+    console.error('Error al sincronizar catálogo:', error.message);
     return { success: false, error: error.message };
   }
 }
@@ -75,6 +79,7 @@ export function agregarProductoLocal(prod: { articulo: string; codigo_barras: st
       VALUES (?, ?, ?, ?, ?, DATETIME('now'), 0)
     `);
     const result = stmt.run(prod.articulo, prod.codigo_barras, prod.precio, prod.costo, prod.stock);
+    sincronizarNubePendientes();
     return { success: true, id: result.lastInsertRowid };
   } catch (err: any) {
     if (err.message.includes('UNIQUE')) {
@@ -94,6 +99,7 @@ export function editarProductoLocal(id: number, prod: { articulo: string; codigo
       WHERE id = ?
     `);
     stmt.run(prod.articulo, prod.codigo_barras, prod.precio, prod.costo, prod.stock, id);
+    sincronizarNubePendientes();
     return { success: true };
   } catch (err: any) {
     return { success: false, error: 'Error al actualizar producto.' };
@@ -132,13 +138,13 @@ export interface VentaPayload {
   items: ItemVentaPayload[];
 }
 
-// 🛒 Registrar Venta (Descuenta stock, genera Folio Único, guarda Venta y encola para Nube)
+// 🛒 Registrar Venta (Descuenta stock, genera Folio Único, guarda Venta y encola para Supabase)
 export function procesarVentaLocal(payload: VentaPayload) {
   const db = getDb();
 
-  // Generación de Folio Único sin dependencias externas
   const randomHex = Math.floor(Math.random() * 0xffffff).toString(16).padEnd(6, '0').toUpperCase();
   const folio = `DF-${Date.now().toString().slice(-6)}-${randomHex}`;
+  const creadoEnISO = new Date().toISOString();
 
   try {
     const realizarVenta = db.transaction((data: VentaPayload) => {
@@ -186,21 +192,27 @@ export function procesarVentaLocal(payload: VentaPayload) {
         stmtRestarStock.run(item.cantidad, item.producto_id);
       }
 
-      // 4. Encolar venta en ventas_pendientes (Outbox para sincronización con la nube)
+      // 4. Encolar paquete espejo en ventas_pendientes
       const payloadNube = {
-        folio,
-        fecha: new Date().toISOString(),
-        subtotal: Number((data.total / 1.16).toFixed(2)),
-        iva: Number((data.total - data.total / 1.16).toFixed(2)),
-        total: Number(data.total.toFixed(2)),
-        metodo_pago: data.metodo_pago,
-        cajero: data.usuario_name,
-        items: data.items.map((item) => ({
-          codigo_barras: item.codigo_barras || '',
-          descripcion: item.articulo,
-          cantidad: item.cantidad,
+        venta: {
+          folio,
+          usuario_id: data.usuario_id,
+          usuario_name: data.usuario_name,
+          metodo_pago: data.metodo_pago,
+          total: Number(data.total.toFixed(2)),
+          monto_recibido: Number(data.monto_recibido.toFixed(2)),
+          cambio: Number(data.cambio.toFixed(2)),
+          creado_en: creadoEnISO,
+        },
+        detalles: data.items.map((item) => ({
+          folio_venta: folio,
+          producto_id: item.producto_id,
+          articulo: item.articulo,
+          codigo_barras: item.codigo_barras,
           precio_unitario: Number(item.precio_unitario.toFixed(2)),
-          importe: Number(item.subtotal.toFixed(2)),
+          costo_unitario: Number(item.costo_unitario.toFixed(2)),
+          cantidad: item.cantidad,
+          subtotal: Number(item.subtotal.toFixed(2)),
         })),
       };
 
@@ -215,7 +227,7 @@ export function procesarVentaLocal(payload: VentaPayload) {
 
     const resultado = realizarVenta(payload);
 
-    // Intento inmediato asíncrono en segundo plano (sin bloquear el ticket si no hay internet)
+    // Intento inmediato en segundo plano
     sincronizarNubePendientes();
 
     return { success: true, folio: resultado.folio };
@@ -229,13 +241,11 @@ export function procesarVentaLocal(payload: VentaPayload) {
 export function obtenerCierreCajaActual(usuarioId?: number) {
   const db = getDb();
   try {
-    // 1. Obtener la fecha/hora del último cierre realizado
     const ultimoCierreStmt = db.prepare('SELECT fecha_cierre FROM cierres_caja ORDER BY id DESC LIMIT 1');
     const ultimoCierre = ultimoCierreStmt.get() as { fecha_cierre: string } | undefined;
 
     const fechaInicio = ultimoCierre ? ultimoCierre.fecha_cierre : '1970-01-01 00:00:00';
 
-    // 2. Sumar ventas entre el último cierre y el momento actual
     const stmt = db.prepare(`
       SELECT 
         SUM(CASE WHEN metodo_pago = 'efectivo' THEN total ELSE 0 END) as total_efectivo,
@@ -277,64 +287,45 @@ export function guardarCierreCaja(cerradoPor: string, datos: { total_efectivo: n
   }
 }
 
-// ☁️ Worker de Sincronización Resiliente hacia la Nube (Ventas e Inventario)
+// ☁️ Worker de Sincronización Resiliente directo hacia Supabase (HTTPS)
 let sincronizandoNube = false;
 
 export async function sincronizarNubePendientes() {
-  if (!CLOUD_API_URL || !POS_SYNC_TOKEN) return;
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_KEY) return;
   if (sincronizandoNube) return;
   sincronizandoNube = true;
+
+  const headersSupabase = {
+    apikey: SUPABASE_SERVICE_KEY,
+    Authorization: `Bearer ${SUPABASE_SERVICE_KEY}`,
+    'Content-Type': 'application/json',
+    Prefer: 'resolution=merge-duplicates',
+  };
 
   try {
     const db = getDb();
     if (!db) return;
 
-    // 1. Subir ventas pendientes (lotes de 25)
-    const pendientes = db
-      .prepare('SELECT folio, payload_json FROM ventas_pendientes ORDER BY creado_en ASC LIMIT 25')
-      .all() as { folio: string; payload_json: string }[];
-
-    if (pendientes.length > 0) {
-      const loteVentas = pendientes.map((row) => JSON.parse(row.payload_json));
-      const resVentas = await axios.post(
-        `${CLOUD_API_URL}/sync/ventas`,
-        { ventas: loteVentas },
-        {
-          headers: { 'X-Terminal-Token': POS_SYNC_TOKEN },
-          timeout: 8000,
-        }
-      );
-
-      if (resVentas.status >= 200 && resVentas.status < 300) {
-        const stmtBorrar = db.prepare('DELETE FROM ventas_pendientes WHERE folio = ?');
-        const eliminarLote = db.transaction((folios: string[]) => {
-          for (const f of folios) stmtBorrar.run(f);
-        });
-        eliminarLote(pendientes.map((p) => p.folio));
-      }
-    }
-
-    // 2. Subir inventario modificado (lotes de 50)
+    // 1. Subir inventario modificado a tabla espejo 'productos' (lotes de 50)
     const productosModificados = db
-      .prepare('SELECT id, codigo_barras, articulo, precio, stock FROM productos WHERE sincronizado = 0 LIMIT 50')
-      .all() as { id: number; codigo_barras: string; articulo: string; precio: number; stock: number }[];
+      .prepare('SELECT id, articulo, codigo_barras, precio, costo, stock, actualizado_en FROM productos WHERE sincronizado = 0 LIMIT 50')
+      .all() as { id: number; articulo: string; codigo_barras: string; precio: number; costo: number; stock: number; actualizado_en: string }[];
 
     if (productosModificados.length > 0) {
       const loteProductos = productosModificados.map((p) => ({
-        id_local: p.id,
-        codigo_barras: p.codigo_barras || null,
-        nombre: p.articulo,
+        id: p.id,
+        articulo: p.articulo,
+        codigo_barras: p.codigo_barras,
         precio: Number(p.precio.toFixed(2)),
+        costo: Number(p.costo.toFixed(2)),
         stock: p.stock,
+        actualizado_en: new Date(p.actualizado_en + 'Z').toISOString(),
       }));
 
       const resProductos = await axios.post(
-        `${CLOUD_API_URL}/sync/inventario`,
-        { productos: loteProductos },
-        {
-          headers: { 'X-Terminal-Token': POS_SYNC_TOKEN },
-          timeout: 8000,
-        }
+        `${SUPABASE_URL}/rest/v1/productos?on_conflict=id`,
+        loteProductos,
+        { headers: headersSupabase, timeout: 8000 }
       );
 
       if (resProductos.status >= 200 && resProductos.status < 300) {
@@ -345,8 +336,41 @@ export async function sincronizarNubePendientes() {
         marcarLote(productosModificados.map((p) => p.id));
       }
     }
+
+    // 2. Subir ventas pendientes a tablas espejo 'ventas' y 'venta_detalles' (lotes de 20)
+    const pendientes = db
+      .prepare('SELECT folio, payload_json FROM ventas_pendientes ORDER BY creado_en ASC LIMIT 20')
+      .all() as { folio: string; payload_json: string }[];
+
+    if (pendientes.length > 0) {
+      const parsed = pendientes.map((row) => JSON.parse(row.payload_json));
+      const loteVentas = parsed.map((p) => p.venta);
+      const loteDetalles = parsed.flatMap((p) => p.detalles);
+
+      const resVentas = await axios.post(
+        `${SUPABASE_URL}/rest/v1/ventas?on_conflict=folio`,
+        loteVentas,
+        { headers: headersSupabase, timeout: 8000 }
+      );
+
+      if (resVentas.status >= 200 && resVentas.status < 300) {
+        if (loteDetalles.length > 0) {
+          await axios.post(
+            `${SUPABASE_URL}/rest/v1/venta_detalles`,
+            loteDetalles,
+            { headers: headersSupabase, timeout: 8000 }
+          );
+        }
+
+        const stmtBorrar = db.prepare('DELETE FROM ventas_pendientes WHERE folio = ?');
+        const eliminarLote = db.transaction((folios: string[]) => {
+          for (const f of folios) stmtBorrar.run(f);
+        });
+        eliminarLote(pendientes.map((p) => p.folio));
+      }
+    }
   } catch (error) {
-    // Sin conexión o servidor aún apagado: los registros quedan intactos en SQLite para el próximo ciclo
+    // Sin conexión a internet: los datos esperan intactos en SQLite hasta el próximo ciclo
   } finally {
     sincronizandoNube = false;
   }
